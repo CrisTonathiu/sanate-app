@@ -1,3 +1,4 @@
+import {downloadMetaWhatsAppMedia} from '@/lib/webhooks/meta-whatsapp-client';
 import type {WhatsAppWebhookMedia} from '@/lib/webhooks/parse-whatsapp-webhook';
 
 function twilioBasicAuthHeader(): string {
@@ -12,12 +13,18 @@ function twilioBasicAuthHeader(): string {
     return `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString('base64')}`;
 }
 
-/** Downloads a Twilio WhatsApp image and returns a data URL for OpenAI vision. */
+/** Downloads a WhatsApp image (Twilio or Meta) and returns a data URL for OpenAI vision. */
 export async function fetchWhatsAppImageAsDataUrl(
     media: WhatsAppWebhookMedia
 ): Promise<string> {
     if (media.type !== 'image') {
         throw new Error('Media is not an image');
+    }
+
+    if (media.provider === 'meta') {
+        const {bytes, mimeType} = await downloadMetaWhatsAppMedia(media.id);
+        const type = media.mimeType?.trim() || mimeType || 'image/jpeg';
+        return `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
     }
 
     const response = await fetch(media.id, {

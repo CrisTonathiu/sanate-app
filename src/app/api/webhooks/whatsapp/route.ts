@@ -1,136 +1,118 @@
+import {handleIncomingWhatsAppMessage} from '@/lib/webhooks/handle-whatsapp-message';
 import {
-    classifyWhatsAppIntent,
-    enrichClassifiedWhatsAppIntent,
-    replyForWhatsAppIntent
-} from '@/lib/webhooks/classify-whatsapp-intent';
+    sendMetaWhatsAppText,
+    verifyMetaSignature
+} from '@/lib/webhooks/meta-whatsapp-client';
 import {
-    replyForWhatsAppUserLookup,
-    resolveWhatsAppUser
-} from '@/lib/webhooks/resolve-whatsapp-user';
-import {parseTwilioWhatsAppWebhook} from '@/lib/webhooks/parse-whatsapp-webhook';
+    parseMetaWhatsAppWebhook,
+    parseTwilioWhatsAppWebhook,
+    type ParsedWhatsAppMessage
+} from '@/lib/webhooks/parse-whatsapp-webhook';
 import {sendWhatsAppMessage} from '@/lib/webhooks/send-whatsapp-message';
 import {after} from 'next/server';
-import twilio from 'twilio';
 
-const MENU_ANALYSIS_ACK =
-    '🔍 Analizando el menú con tu plan semanal. Te respondo en unos segundos...';
+/** Replies are generated after the response (LLM + tool calls can take a while). */
+export const maxDuration = 60;
+
+const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
+
+/** Meta webhook verification handshake (WhatsApp → Configuration → Webhook). */
+export function GET(request: Request) {
+    const url = new URL(request.url);
+    const mode = url.searchParams.get('hub.mode');
+    const token = url.searchParams.get('hub.verify_token');
+    const challenge = url.searchParams.get('hub.challenge');
+    const expected = process.env.WHATSAPP_VERIFY_TOKEN?.trim();
+
+    if (mode === 'subscribe' && expected && token === expected && challenge) {
+        return new Response(challenge, {status: 200});
+    }
+
+    return new Response('Forbidden', {status: 403});
+}
 
 export async function POST(request: Request) {
-    try {
-        const raw = await request.text();
+    const raw = await request.text();
 
-        if (!raw.trim()) {
-            return Response.json(
-                {error: {message: 'Empty request body'}},
-                {status: 400}
-            );
-        }
-
-        const params = new URLSearchParams(raw);
-        const messages = parseTwilioWhatsAppWebhook(params);
-        const twiml = new twilio.twiml.MessagingResponse();
-        const twilioFrom = params.get('To')?.trim() ?? '';
-        const twilioTo = params.get('From')?.trim() ?? '';
-
-        for (const parsed of messages) {
-            const lookup = await resolveWhatsAppUser(parsed.phoneNumber);
-
-            if (lookup.status !== 'active') {
-                console.log('[whatsapp/webhook] user lookup failed', {
-                    phoneNumber: parsed.phoneNumber,
-                    status: lookup.status
-                });
-                twiml.message(replyForWhatsAppUserLookup(lookup));
-                continue;
-            }
-
-            const classified = await enrichClassifiedWhatsAppIntent(
-                classifyWhatsAppIntent(parsed),
-                lookup.userId
-            );
-
-            console.log('[whatsapp/webhook] incoming message', {
-                phoneNumber: parsed.phoneNumber,
-                userId: lookup.userId,
-                message: parsed.message,
-                media: parsed.media,
-                intent: classified.intent,
-                meal: classified.meal,
-                todayMeal: classified.todayMeal
-                    ? {
-                          id: classified.todayMeal.id,
-                          name: classified.todayMeal.name,
-                          image: classified.todayMeal.image
-                      }
-                    : null,
-                weekPlanDays: classified.weekPlan?.length ?? 0
-            });
-
-            const isMenuPhotoAnalysis =
-                classified.intent === 'MENU_ANALYSIS' &&
-                parsed.media?.type === 'image';
-
-            if (isMenuPhotoAnalysis && twilioFrom && twilioTo) {
-                twiml.message(MENU_ANALYSIS_ACK);
-
-                after(async () => {
-                    try {
-                        const reply = await replyForWhatsAppIntent(classified, {
-                            media: parsed.media
-                        });
-                        await sendWhatsAppMessage({
-                            from: twilioFrom,
-                            to: twilioTo,
-                            body: reply
-                        });
-                    } catch (error) {
-                        console.error(
-                            '[whatsapp/webhook] MENU_ANALYSIS async failed',
-                            error instanceof Error ? error.message : error
-                        );
-
-                        try {
-                            await sendWhatsAppMessage({
-                                from: twilioFrom,
-                                to: twilioTo,
-                                body: 'No pude analizar la foto del menú. Intenta enviar una imagen más clara o vuelve a intentar en un momento.'
-                            });
-                        } catch (sendError) {
-                            console.error(
-                                '[whatsapp/webhook] Failed to send MENU_ANALYSIS error reply',
-                                sendError instanceof Error
-                                    ? sendError.message
-                                    : sendError
-                            );
-                        }
-                    }
-                });
-
-                continue;
-            }
-
-            twiml.message(
-                await replyForWhatsAppIntent(classified, {media: parsed.media})
-            );
-        }
-
-        return new Response(twiml.toString(), {
-            status: 200,
-            headers: {'Content-Type': 'text/xml'}
-        });
-    } catch (error) {
-        console.error('[whatsapp/webhook] Failed to process webhook', error);
-
+    if (!raw.trim()) {
         return Response.json(
-            {
-                error: {
-                    message:
-                        error instanceof Error
-                            ? error.message
-                            : 'Failed to process WhatsApp webhook'
-                }
-            },
+            {error: {message: 'Empty request body'}},
             {status: 400}
         );
     }
+
+    const contentType = request.headers.get('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+        return handleMetaWebhook(raw, request);
+    }
+
+    return handleTwilioWebhook(raw);
+}
+
+function processInBackground(
+    messages: ParsedWhatsAppMessage[],
+    replyFor: (parsed: ParsedWhatsAppMessage) => (body: string) => Promise<void>
+) {
+    if (messages.length === 0) {
+        return;
+    }
+
+    after(async () => {
+        for (const parsed of messages) {
+            try {
+                await handleIncomingWhatsAppMessage(parsed, replyFor(parsed));
+            } catch (error) {
+                console.error(
+                    '[whatsapp/webhook] Failed to process message',
+                    parsed.messageId,
+                    error instanceof Error ? error.message : error
+                );
+            }
+        }
+    });
+}
+
+/**
+ * WhatsApp Cloud API: acknowledge immediately (Meta retries slow or non-200
+ * responses) and send replies through the Graph API after the response.
+ */
+function handleMetaWebhook(raw: string, request: Request): Response {
+    if (!verifyMetaSignature(raw, request.headers.get('x-hub-signature-256'))) {
+        return new Response('Invalid signature', {status: 401});
+    }
+
+    let messages: ParsedWhatsAppMessage[];
+    try {
+        messages = parseMetaWhatsAppWebhook(JSON.parse(raw));
+    } catch (error) {
+        console.error('[whatsapp/meta] Invalid JSON payload', error);
+        return new Response('Invalid JSON', {status: 400});
+    }
+
+    processInBackground(
+        messages,
+        parsed => body => sendMetaWhatsAppText({to: parsed.phoneNumber, body})
+    );
+
+    return new Response('OK', {status: 200});
+}
+
+/** Twilio: answer with empty TwiML and reply through the REST API. */
+function handleTwilioWebhook(raw: string): Response {
+    const params = new URLSearchParams(raw);
+    const messages = parseTwilioWhatsAppWebhook(params);
+    const from = params.get('To')?.trim() ?? '';
+    const to = params.get('From')?.trim() ?? '';
+
+    if (from && to) {
+        processInBackground(
+            messages,
+            () => body => sendWhatsAppMessage({from, to, body})
+        );
+    }
+
+    return new Response(EMPTY_TWIML, {
+        status: 200,
+        headers: {'Content-Type': 'text/xml'}
+    });
 }
