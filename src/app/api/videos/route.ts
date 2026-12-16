@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
                 description,
                 category,
                 fileName,
-                size: parseInt(size) || 0,
+                size: BigInt(Math.trunc(Number(size)) || 0),
                 storagePath,
                 publicUrl,
                 uploadedBy: {
@@ -88,7 +88,7 @@ export async function GET(request: NextRequest) {
             description: video.description,
             category: video.category,
             fileName: video.fileName,
-            size: video.size,
+            size: Number(video.size),
             storagePath: video.storagePath,
             publicUrl: video.publicUrl,
             uploadedAt: video.createdAt.toLocaleDateString('es-ES', {

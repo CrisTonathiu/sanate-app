@@ -32,7 +32,7 @@ function toVideoItem(video: {
     description: string;
     category: string;
     fileName: string | null;
-    size: number;
+    size: bigint;
     storagePath: string;
     publicUrl: string | null;
     createdAt: Date;
@@ -44,7 +44,7 @@ function toVideoItem(video: {
         description: video.description,
         category: video.category,
         fileName: video.fileName,
-        size: video.size,
+        size: Number(video.size),
         storagePath: video.storagePath,
         publicUrl: video.publicUrl,
         uploadedAt: formatUploadedAt(video.createdAt),
