@@ -1,6 +1,6 @@
 'use client';
 
-import {useState, useRef} from 'react';
+import {useState, useRef, useEffect} from 'react';
 import Link from 'next/link';
 import {
     ArrowLeft,
@@ -14,7 +14,10 @@ import {
     Clock,
     Tag
 } from 'lucide-react';
+import {uploadFileResumable} from '@/lib/services/supabase/resumable-upload.service';
 import {uploadFileToSupabaseStorage} from '@/lib/services/supabase/storage.service';
+import {captureVideoThumbnail} from '@/lib/video-thumbnail';
+import {VIDEO_CATEGORIES} from '@/lib/config/video-config';
 
 interface UploadState {
     file: File | null;
@@ -27,14 +30,7 @@ interface UploadState {
     success: boolean;
 }
 
-const categories = [
-    'Básicos',
-    'Planificación',
-    'Recetas',
-    'Bienestar',
-    'Ejercicio',
-    'Suplementos'
-];
+const categories = VIDEO_CATEGORIES;
 
 export default function VideosUploadPage() {
     const [uploadState, setUploadState] = useState<UploadState>({
@@ -50,6 +46,42 @@ export default function VideosUploadPage() {
 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [dragActive, setDragActive] = useState(false);
+
+    // Capture the thumbnail as soon as a file is picked, so a failure shows
+    // up before the (long) upload instead of silently after it.
+    const [thumbnail, setThumbnail] = useState<{
+        file: File | null;
+        previewUrl: string | null;
+        status: 'idle' | 'capturing' | 'ready' | 'failed';
+    }>({file: null, previewUrl: null, status: 'idle'});
+    const thumbnailPromiseRef = useRef<Promise<File | null> | null>(null);
+
+    useEffect(() => {
+        const file = uploadState.file;
+        if (!file) {
+            thumbnailPromiseRef.current = null;
+            setThumbnail({file: null, previewUrl: null, status: 'idle'});
+            return;
+        }
+        let cancelled = false;
+        let previewUrl: string | null = null;
+        setThumbnail({file: null, previewUrl: null, status: 'capturing'});
+        const promise = captureVideoThumbnail(file);
+        thumbnailPromiseRef.current = promise;
+        promise.then(result => {
+            if (cancelled) return;
+            if (result) {
+                previewUrl = URL.createObjectURL(result);
+                setThumbnail({file: result, previewUrl, status: 'ready'});
+            } else {
+                setThumbnail({file: null, previewUrl: null, status: 'failed'});
+            }
+        });
+        return () => {
+            cancelled = true;
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+        };
+    }, [uploadState.file]);
 
     const handleDrag = (e: React.DragEvent) => {
         e.preventDefault();
@@ -130,34 +162,54 @@ export default function VideosUploadPage() {
             error: null
         }));
 
-        // Simulate upload progress
-        const progressInterval = setInterval(() => {
-            setUploadState(prev => {
-                const newProgress = Math.min(
-                    prev.progress + Math.random() * 15,
-                    90
-                );
-                return {...prev, progress: newProgress};
-            });
-        }, 200);
-
         try {
             const file = uploadState.file;
             if (!file) {
                 throw new Error('No se encontró el archivo de video.');
             }
 
-            const result = await uploadFileToSupabaseStorage({
+            const result = await uploadFileResumable({
                 bucket: 'videos',
                 file,
                 pathPrefix: 'video',
-                generatePublicUrl: true
+                generatePublicUrl: true,
+                onProgress: percentage =>
+                    setUploadState(prev => ({
+                        ...prev,
+                        // Keep a little room for saving the metadata.
+                        progress: Math.min(percentage, 99)
+                    }))
             });
 
-            clearInterval(progressInterval);
-
             if (!result.success) {
-                throw new Error(result.message || 'Error al subir el video.');
+                throw new Error(
+                    result.error
+                        ? `${result.message}: ${result.error}`
+                        : result.message
+                );
+            }
+
+            // Thumbnail is best-effort: a missing cover must not block
+            // publishing the video.
+            let thumbnailUrl: string | undefined;
+            const thumbnailFile = await (thumbnailPromiseRef.current ??
+                captureVideoThumbnail(file));
+            if (thumbnailFile) {
+                const thumbnailResult = await uploadFileToSupabaseStorage({
+                    bucket: 'videos',
+                    file: thumbnailFile,
+                    pathPrefix: 'thumbnails',
+                    generatePublicUrl: true
+                });
+                if (thumbnailResult.success) {
+                    thumbnailUrl = thumbnailResult.publicUrl;
+                } else {
+                    console.warn(
+                        '[thumbnail] Upload failed:',
+                        thumbnailResult.message,
+                        thumbnailResult.error
+                    );
+                }
             }
 
             // Save video metadata to database
@@ -173,7 +225,8 @@ export default function VideosUploadPage() {
                     fileName: file.name,
                     size: file.size,
                     storagePath: result.path,
-                    publicUrl: result.publicUrl
+                    publicUrl: result.publicUrl,
+                    thumbnailUrl
                 })
             });
 
@@ -207,7 +260,6 @@ export default function VideosUploadPage() {
                 }
             }, 2000);
         } catch (error) {
-            clearInterval(progressInterval);
             setUploadState(prev => ({
                 ...prev,
                 isUploading: false,
@@ -287,7 +339,7 @@ export default function VideosUploadPage() {
                                             archivo
                                         </p>
                                         <p className='mt-2 text-xs text-muted-foreground'>
-                                            MP4, MOV, AVI hasta 500MB
+                                            MP4, MOV, AVI hasta 3GB
                                         </p>
                                     </div>
                                 </div>
@@ -295,9 +347,18 @@ export default function VideosUploadPage() {
                         ) : (
                             <div className='rounded-xl bg-muted/50 p-4'>
                                 <div className='flex items-center gap-4'>
-                                    <div className='flex h-12 w-12 items-center justify-center rounded-lg bg-accent/20'>
-                                        <FileVideo className='h-6 w-6 text-accent-foreground' />
-                                    </div>
+                                    {thumbnail.previewUrl ? (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img
+                                            src={thumbnail.previewUrl}
+                                            alt='Miniatura del video'
+                                            className='h-12 w-20 rounded-lg object-cover'
+                                        />
+                                    ) : (
+                                        <div className='flex h-12 w-12 items-center justify-center rounded-lg bg-accent/20'>
+                                            <FileVideo className='h-6 w-6 text-accent-foreground' />
+                                        </div>
+                                    )}
                                     <div className='flex-1 min-w-0'>
                                         <p className='text-sm font-medium text-foreground truncate'>
                                             {uploadState.file.name}
@@ -307,6 +368,18 @@ export default function VideosUploadPage() {
                                                 uploadState.file.size
                                             )}
                                         </p>
+                                        {thumbnail.status === 'capturing' && (
+                                            <p className='text-xs text-muted-foreground'>
+                                                Generando miniatura...
+                                            </p>
+                                        )}
+                                        {thumbnail.status === 'failed' && (
+                                            <p className='text-xs text-amber-500'>
+                                                No se pudo generar la miniatura
+                                                en este navegador. El video se
+                                                subirá sin portada.
+                                            </p>
+                                        )}
                                     </div>
                                     <button
                                         type='button'

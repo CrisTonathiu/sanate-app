@@ -3,11 +3,13 @@ import {
     Calendar,
     ChevronRight,
     Clock,
+    Pencil,
     Play,
     PlayCircle,
     Tag
 } from 'lucide-react';
 import Link from 'next/link';
+import {VideoPlayer} from '@/components/widgets/video/VideoPlayer';
 import {
     fetchVideoById,
     fetchVideos,
@@ -71,17 +73,10 @@ export default async function VideoDetailPage({
                     <div className='mb-6 overflow-hidden rounded-2xl bg-card'>
                         <div className='aspect-video bg-black'>
                             {video.publicUrl ? (
-                                <video
-                                    controls
-                                    className='h-full w-full'
-                                    poster='/api/placeholder/800/450'>
-                                    <source
-                                        src={video.publicUrl}
-                                        type='video/mp4'
-                                    />
-                                    Tu navegador no soporta el elemento de
-                                    video.
-                                </video>
+                                <VideoPlayer
+                                    src={video.publicUrl}
+                                    poster={video.thumbnailUrl}
+                                />
                             ) : (
                                 <div className='flex h-full items-center justify-center'>
                                     <div className='text-center'>
@@ -126,6 +121,12 @@ export default async function VideoDetailPage({
                                     </span>
                                 </div>
                             )}
+                            <Link
+                                href={`/videos/${video.id}/editar`}
+                                className='ml-auto flex items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted/70'>
+                                <Pencil className='h-4 w-4' />
+                                Editar
+                            </Link>
                         </div>
 
                         {/* Description */}
