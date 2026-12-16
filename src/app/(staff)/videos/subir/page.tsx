@@ -14,7 +14,7 @@ import {
     Clock,
     Tag
 } from 'lucide-react';
-import {uploadFileToSupabaseStorage} from '@/lib/services/supabase/storage.service';
+import {uploadFileResumable} from '@/lib/services/supabase/resumable-upload.service';
 
 interface UploadState {
     file: File | null;
@@ -130,34 +130,31 @@ export default function VideosUploadPage() {
             error: null
         }));
 
-        // Simulate upload progress
-        const progressInterval = setInterval(() => {
-            setUploadState(prev => {
-                const newProgress = Math.min(
-                    prev.progress + Math.random() * 15,
-                    90
-                );
-                return {...prev, progress: newProgress};
-            });
-        }, 200);
-
         try {
             const file = uploadState.file;
             if (!file) {
                 throw new Error('No se encontró el archivo de video.');
             }
 
-            const result = await uploadFileToSupabaseStorage({
+            const result = await uploadFileResumable({
                 bucket: 'videos',
                 file,
                 pathPrefix: 'video',
-                generatePublicUrl: true
+                generatePublicUrl: true,
+                onProgress: percentage =>
+                    setUploadState(prev => ({
+                        ...prev,
+                        // Keep a little room for saving the metadata.
+                        progress: Math.min(percentage, 99)
+                    }))
             });
 
-            clearInterval(progressInterval);
-
             if (!result.success) {
-                throw new Error(result.message || 'Error al subir el video.');
+                throw new Error(
+                    result.error
+                        ? `${result.message}: ${result.error}`
+                        : result.message
+                );
             }
 
             // Save video metadata to database
@@ -207,7 +204,6 @@ export default function VideosUploadPage() {
                 }
             }, 2000);
         } catch (error) {
-            clearInterval(progressInterval);
             setUploadState(prev => ({
                 ...prev,
                 isUploading: false,
@@ -287,7 +283,7 @@ export default function VideosUploadPage() {
                                             archivo
                                         </p>
                                         <p className='mt-2 text-xs text-muted-foreground'>
-                                            MP4, MOV, AVI hasta 500MB
+                                            MP4, MOV, AVI hasta 3GB
                                         </p>
                                     </div>
                                 </div>
