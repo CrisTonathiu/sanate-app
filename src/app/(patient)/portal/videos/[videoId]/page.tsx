@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import {VideoPlayer} from '@/components/widgets/video/VideoPlayer';
 import {
     ArrowLeft,
     Play,
@@ -66,14 +67,10 @@ export default async function VideoDetailPage({
                     <div className='mb-6 overflow-hidden rounded-2xl bg-card'>
                         <div className='aspect-video bg-black'>
                             {video.publicUrl ? (
-                                <video controls className='h-full w-full'>
-                                    <source
-                                        src={video.publicUrl}
-                                        type='video/mp4'
-                                    />
-                                    Tu navegador no soporta el elemento de
-                                    video.
-                                </video>
+                                <VideoPlayer
+                                    src={video.publicUrl}
+                                    poster={video.thumbnailUrl}
+                                />
                             ) : (
                                 <div className='flex h-full items-center justify-center'>
                                     <div className='text-center'>
