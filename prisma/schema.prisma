@@ -696,6 +696,7 @@ model Video {
   size        BigInt @default(0)
   storagePath String
   publicUrl   String?
+  thumbnailUrl String?
 
   uploadedById String
   uploadedBy   User   @relation(fields: [uploadedById], references: [id])

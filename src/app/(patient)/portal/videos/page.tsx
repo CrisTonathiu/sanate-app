@@ -122,8 +122,23 @@ export default function VideosPage() {
                                 className='group rounded-2xl bg-card p-3 text-left transition-colors hover:bg-muted/50'>
                                 {/* Thumbnail */}
                                 <div className='relative mb-3 aspect-video overflow-hidden rounded-xl bg-muted'>
-                                    <div className='flex h-full items-center justify-center'>
-                                        <PlayCircle className='h-12 w-12 text-muted-foreground transition-colors group-hover:text-primary' />
+                                    {video.thumbnailUrl && (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img
+                                            src={video.thumbnailUrl}
+                                            alt=''
+                                            loading='lazy'
+                                            className='absolute inset-0 h-full w-full object-cover'
+                                        />
+                                    )}
+                                    <div className='relative flex h-full items-center justify-center'>
+                                        <PlayCircle
+                                            className={`h-12 w-12 transition-colors group-hover:text-primary ${
+                                                video.thumbnailUrl
+                                                    ? 'text-white drop-shadow-lg'
+                                                    : 'text-muted-foreground'
+                                            }`}
+                                        />
                                     </div>
                                     {/* Category Badge */}
                                     <div className='absolute left-2 top-2 rounded-lg bg-accent/90 px-2 py-1 text-xs font-medium text-accent-foreground'>

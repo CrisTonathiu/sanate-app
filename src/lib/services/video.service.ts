@@ -11,6 +11,7 @@ export interface VideoItem {
     size: number;
     storagePath: string;
     publicUrl: string | null;
+    thumbnailUrl: string | null;
     uploadedAt: string;
     uploadedBy: {
         firstName: string;
@@ -35,6 +36,7 @@ function toVideoItem(video: {
     size: bigint;
     storagePath: string;
     publicUrl: string | null;
+    thumbnailUrl: string | null;
     createdAt: Date;
     uploadedBy: {firstName: string; lastName: string};
 }): VideoItem {
@@ -47,6 +49,7 @@ function toVideoItem(video: {
         size: Number(video.size),
         storagePath: video.storagePath,
         publicUrl: video.publicUrl,
+        thumbnailUrl: video.thumbnailUrl,
         uploadedAt: formatUploadedAt(video.createdAt),
         uploadedBy: video.uploadedBy
     };

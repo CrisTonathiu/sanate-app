@@ -15,6 +15,8 @@ import {
     Tag
 } from 'lucide-react';
 import {uploadFileResumable} from '@/lib/services/supabase/resumable-upload.service';
+import {uploadFileToSupabaseStorage} from '@/lib/services/supabase/storage.service';
+import {captureVideoThumbnail} from '@/lib/video-thumbnail';
 
 interface UploadState {
     file: File | null;
@@ -157,6 +159,22 @@ export default function VideosUploadPage() {
                 );
             }
 
+            // Thumbnail is best-effort: a missing cover must not block
+            // publishing the video.
+            let thumbnailUrl: string | undefined;
+            const thumbnail = await captureVideoThumbnail(file);
+            if (thumbnail) {
+                const thumbnailResult = await uploadFileToSupabaseStorage({
+                    bucket: 'videos',
+                    file: thumbnail,
+                    pathPrefix: 'thumbnails',
+                    generatePublicUrl: true
+                });
+                if (thumbnailResult.success) {
+                    thumbnailUrl = thumbnailResult.publicUrl;
+                }
+            }
+
             // Save video metadata to database
             const saveResponse = await fetch('/api/videos', {
                 method: 'POST',
@@ -170,7 +188,8 @@ export default function VideosUploadPage() {
                     fileName: file.name,
                     size: file.size,
                     storagePath: result.path,
-                    publicUrl: result.publicUrl
+                    publicUrl: result.publicUrl,
+                    thumbnailUrl
                 })
             });
 

@@ -106,8 +106,25 @@ export default function VideosPage() {
                             key={video.id}
                             className='group rounded-2xl bg-card p-4 shadow-sm transition hover:bg-muted'>
                             <div className='mb-4 overflow-hidden rounded-2xl bg-muted'>
-                                <Link href={`/videos/${video.id}`} className='flex h-40 items-center justify-center'>
-                                    <PlayCircle className='h-12 w-12 text-muted-foreground group-hover:text-primary' />
+                                <Link
+                                    href={`/videos/${video.id}`}
+                                    className='relative flex h-40 items-center justify-center'>
+                                    {video.thumbnailUrl && (
+                                        // eslint-disable-next-line @next/next/no-img-element
+                                        <img
+                                            src={video.thumbnailUrl}
+                                            alt=''
+                                            loading='lazy'
+                                            className='absolute inset-0 h-full w-full object-cover'
+                                        />
+                                    )}
+                                    <PlayCircle
+                                        className={`relative h-12 w-12 group-hover:text-primary ${
+                                            video.thumbnailUrl
+                                                ? 'text-white drop-shadow-lg'
+                                                : 'text-muted-foreground'
+                                        }`}
+                                    />
                                 </Link>
                             </div>
                             <div className='flex items-center gap-2 text-xs text-muted-foreground mb-3'>

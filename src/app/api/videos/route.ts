@@ -14,7 +14,8 @@ export async function POST(request: NextRequest) {
             fileName,
             size,
             storagePath,
-            publicUrl
+            publicUrl,
+            thumbnailUrl
         } = body;
 
         // Validate required fields
@@ -35,6 +36,8 @@ export async function POST(request: NextRequest) {
                 size: BigInt(Math.trunc(Number(size)) || 0),
                 storagePath,
                 publicUrl,
+                thumbnailUrl:
+                    typeof thumbnailUrl === 'string' ? thumbnailUrl : null,
                 uploadedBy: {
                     connect: {id: currentUser.id}
                 }
@@ -91,6 +94,7 @@ export async function GET(request: NextRequest) {
             size: Number(video.size),
             storagePath: video.storagePath,
             publicUrl: video.publicUrl,
+            thumbnailUrl: video.thumbnailUrl,
             uploadedAt: video.createdAt.toLocaleDateString('es-ES', {
                 year: 'numeric',
                 month: 'short',
