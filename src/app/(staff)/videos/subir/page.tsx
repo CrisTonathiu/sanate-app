@@ -14,7 +14,10 @@ import {
     Clock,
     Tag
 } from 'lucide-react';
+import {uploadFileResumable} from '@/lib/services/supabase/resumable-upload.service';
 import {uploadFileToSupabaseStorage} from '@/lib/services/supabase/storage.service';
+import {captureVideoThumbnail} from '@/lib/video-thumbnail';
+import {VIDEO_CATEGORIES} from '@/lib/config/video-config';
 
 interface UploadState {
     file: File | null;
@@ -27,14 +30,7 @@ interface UploadState {
     success: boolean;
 }
 
-const categories = [
-    'Básicos',
-    'Planificación',
-    'Recetas',
-    'Bienestar',
-    'Ejercicio',
-    'Suplementos'
-];
+const categories = VIDEO_CATEGORIES;
 
 export default function VideosUploadPage() {
     const [uploadState, setUploadState] = useState<UploadState>({
@@ -130,34 +126,47 @@ export default function VideosUploadPage() {
             error: null
         }));
 
-        // Simulate upload progress
-        const progressInterval = setInterval(() => {
-            setUploadState(prev => {
-                const newProgress = Math.min(
-                    prev.progress + Math.random() * 15,
-                    90
-                );
-                return {...prev, progress: newProgress};
-            });
-        }, 200);
-
         try {
             const file = uploadState.file;
             if (!file) {
                 throw new Error('No se encontró el archivo de video.');
             }
 
-            const result = await uploadFileToSupabaseStorage({
+            const result = await uploadFileResumable({
                 bucket: 'videos',
                 file,
                 pathPrefix: 'video',
-                generatePublicUrl: true
+                generatePublicUrl: true,
+                onProgress: percentage =>
+                    setUploadState(prev => ({
+                        ...prev,
+                        // Keep a little room for saving the metadata.
+                        progress: Math.min(percentage, 99)
+                    }))
             });
 
-            clearInterval(progressInterval);
-
             if (!result.success) {
-                throw new Error(result.message || 'Error al subir el video.');
+                throw new Error(
+                    result.error
+                        ? `${result.message}: ${result.error}`
+                        : result.message
+                );
+            }
+
+            // Thumbnail is best-effort: a missing cover must not block
+            // publishing the video.
+            let thumbnailUrl: string | undefined;
+            const thumbnail = await captureVideoThumbnail(file);
+            if (thumbnail) {
+                const thumbnailResult = await uploadFileToSupabaseStorage({
+                    bucket: 'videos',
+                    file: thumbnail,
+                    pathPrefix: 'thumbnails',
+                    generatePublicUrl: true
+                });
+                if (thumbnailResult.success) {
+                    thumbnailUrl = thumbnailResult.publicUrl;
+                }
             }
 
             // Save video metadata to database
@@ -173,7 +182,8 @@ export default function VideosUploadPage() {
                     fileName: file.name,
                     size: file.size,
                     storagePath: result.path,
-                    publicUrl: result.publicUrl
+                    publicUrl: result.publicUrl,
+                    thumbnailUrl
                 })
             });
 
@@ -207,7 +217,6 @@ export default function VideosUploadPage() {
                 }
             }, 2000);
         } catch (error) {
-            clearInterval(progressInterval);
             setUploadState(prev => ({
                 ...prev,
                 isUploading: false,
@@ -287,7 +296,7 @@ export default function VideosUploadPage() {
                                             archivo
                                         </p>
                                         <p className='mt-2 text-xs text-muted-foreground'>
-                                            MP4, MOV, AVI hasta 500MB
+                                            MP4, MOV, AVI hasta 3GB
                                         </p>
                                     </div>
                                 </div>
