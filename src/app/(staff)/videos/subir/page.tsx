@@ -17,6 +17,7 @@ import {
 import {uploadFileResumable} from '@/lib/services/supabase/resumable-upload.service';
 import {uploadFileToSupabaseStorage} from '@/lib/services/supabase/storage.service';
 import {captureVideoThumbnail} from '@/lib/video-thumbnail';
+import {VIDEO_CATEGORIES} from '@/lib/config/video-config';
 
 interface UploadState {
     file: File | null;
@@ -29,14 +30,7 @@ interface UploadState {
     success: boolean;
 }
 
-const categories = [
-    'Básicos',
-    'Planificación',
-    'Recetas',
-    'Bienestar',
-    'Ejercicio',
-    'Suplementos'
-];
+const categories = VIDEO_CATEGORIES;
 
 export default function VideosUploadPage() {
     const [uploadState, setUploadState] = useState<UploadState>({

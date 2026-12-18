@@ -143,11 +143,18 @@ export default function VideosPage() {
                                 <span className='rounded-full bg-accent px-3 py-1 text-[11px] font-medium text-accent-foreground'>
                                     {video.category}
                                 </span>
-                                <Link
-                                    href={`/videos/${video.id}`}
-                                    className='text-xs font-medium text-accent hover:text-accent/90'>
-                                    Ver detalle
-                                </Link>
+                                <div className='flex items-center gap-3'>
+                                    <Link
+                                        href={`/videos/${video.id}/editar`}
+                                        className='text-xs font-medium text-muted-foreground hover:text-foreground'>
+                                        Editar
+                                    </Link>
+                                    <Link
+                                        href={`/videos/${video.id}`}
+                                        className='text-xs font-medium text-accent hover:text-accent/90'>
+                                        Ver detalle
+                                    </Link>
+                                </div>
                             </div>
                         </div>
                     ))

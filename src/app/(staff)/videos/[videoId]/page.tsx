@@ -3,6 +3,7 @@ import {
     Calendar,
     ChevronRight,
     Clock,
+    Pencil,
     Play,
     PlayCircle,
     Tag
@@ -120,6 +121,12 @@ export default async function VideoDetailPage({
                                     </span>
                                 </div>
                             )}
+                            <Link
+                                href={`/videos/${video.id}/editar`}
+                                className='ml-auto flex items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted/70'>
+                                <Pencil className='h-4 w-4' />
+                                Editar
+                            </Link>
                         </div>
 
                         {/* Description */}
