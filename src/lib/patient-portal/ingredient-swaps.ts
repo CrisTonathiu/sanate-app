@@ -127,21 +127,30 @@ type ReplacementAmount = {
  * Same number of SMAE equivalents as the original, rounded like the
  * equivalencias PDF (roundEquivalents), so each option is N times the food's
  * single-equivalent measure (3 eq pollo 90 g = 3 eq atún = 1 lata).
+ *
+ * When only the replacement has SMAE equivalents, its equivalents come from
+ * matching the original's calories, so it is still shown in its household
+ * measure ("1 1/3 tazas") instead of raw grams.
  */
 function equivalentReplacement(
     sourceFood: SwapCatalogFood,
     sourceGrams: number,
+    sourceCalories: number,
     food: SwapCatalogFood
 ): ReplacementAmount | null {
-    const sourceGpe = gramsPerEquivalentOf(sourceFood);
     const targetGpe = gramsPerEquivalentOf(food);
-    if (!sourceGpe || !targetGpe) {
+    if (!targetGpe) {
         return null;
     }
 
+    const sourceGpe = gramsPerEquivalentOf(sourceFood);
+    const sourceEquivalents = sourceGpe
+        ? sourceGrams / sourceGpe
+        : ((sourceCalories / food.caloriesPer100g) * 100) / targetGpe;
+
     const equivalents = equivalentsForFood(
         food,
-        roundEquivalents(sourceGrams / sourceGpe)
+        roundEquivalents(sourceEquivalents)
     );
     const grams = Math.round(equivalents * targetGpe);
 
@@ -221,8 +230,12 @@ export function buildIngredientSwapOptions(
         )
         .flatMap(food => {
             const snapped =
-                equivalentReplacement(sourceFood, source.grams, food) ??
-                calorieReplacement(food, sourceCalories);
+                equivalentReplacement(
+                    sourceFood,
+                    source.grams,
+                    sourceCalories,
+                    food
+                ) ?? calorieReplacement(food, sourceCalories);
             if (!snapped) {
                 return [];
             }
